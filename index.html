@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="hi">
+<html lang="hi-Latn">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Disu’s Daily Study Tracker</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8C%B8%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Caveat:wght@600;700&display=swap">
 <style>
 :root{
@@ -594,10 +595,10 @@ async function toggle(id){
   }
   try {
     await ref.set({ done: next }, { mergeFields: ["done"] });
-    setStatus(LOCAL ? "Is phone me save ho raha hai ✅" : "Live ✅ synced");
+    setStatus(LOCAL ? "Sirf is phone me save ho raha hai ⚠️ (sync band: firebase-config.js nahi mila)" : "Live ✅ synced");
   } catch (e) {
     done = prev; paint();
-    setStatus("Save nahi hua. Internet ya Firebase rules check karo.", true);
+    setStatus("Save nahi hua (" + ((e && e.code) || "error") + "). Internet ya Firebase Rules check karo.", true);
   }
 }
 
@@ -613,7 +614,7 @@ function subscribe(){
   clearTimeout(loadTimer);
   loadTimer = setTimeout(() => setStatus("Data abhi nahi mil raha — internet check karo.", true), 10000);
   unsub = ref.onSnapshot(snap => {
-    if (!snap.metadata || !snap.metadata.fromCache) { clearTimeout(loadTimer); setStatus(LOCAL ? "Is phone me save ho raha hai ✅" : "Live ✅ synced"); }
+    if (!snap.metadata || !snap.metadata.fromCache) { clearTimeout(loadTimer); setStatus(LOCAL ? "Sirf is phone me save ho raha hai ⚠️ (sync band: firebase-config.js nahi mila)" : "Live ✅ synced"); }
     const data = snap.exists ? snap.data() : null;
     const nd = (data && data.done) ? Object.assign({}, data.done) : {};
     if (!firstSnap && !(snap.metadata && snap.metadata.hasPendingWrites)) {
@@ -624,7 +625,7 @@ function subscribe(){
     paint();
   }, err => {
     clearTimeout(loadTimer);
-    setStatus("Connection error. Page dobara kholo.", true);
+    setStatus(err && err.code === "permission-denied" ? "Firebase Rules me read/write allow nahi hai — Rules check karo." : "Connection error. Internet check karke page dobara kholo.", true);
   });
 }
 
@@ -651,7 +652,7 @@ let userCap = null, visitRef = null;
 /* Phone notification through ntfy.sh. Skipped when the topic is not set or this phone is marked as the pati's phone */
 function pushNote(text){
   try {
-    const topic = window.NTFY_TOPIC;
+    const topic = (typeof NTFY_TOPIC !== "undefined") ? NTFY_TOPIC : window.NTFY_TOPIC;
     if (!topic || /PASTE/.test(topic) || getWho() === "Pati") return;
     fetch("https://ntfy.sh/" + encodeURIComponent(topic), { method: "POST", body: text }).catch(() => {});
   } catch(e){}
@@ -888,6 +889,7 @@ const URG = [null,
   ["oyee {n} kaam baaki hain aur 1 ghanta bhi nhi bacha 🚨 jaldi Disu","abhi bhi time hai, {n} kaam kr lo meri jaan 🥺 Disu"],
   ["bs kuch minute bache hain!! {n} kaam abhi bhi baaki hain 😭🔥 Disu","jaldi jaldi jaldi 🚨 {n} kaam baaki hain Disu"]];
 function dayTick(){
+  if (db && dayKey && todayKey() !== dayKey) subscribe();
   const n = new Date(), s0 = new Date(n.getFullYear(), n.getMonth(), n.getDate()), e0 = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
   const total = e0 - s0, el = n - s0, prog = Math.min(1, el / total), left = Math.max(0, Math.ceil((e0 - n) / 1000));
   const rem = ALL.length - cnt(done);
@@ -984,19 +986,24 @@ build(); startDayTimer(); paint(); paintExam(); paintGrand();
 $("today").textContent = new Date().toLocaleDateString([], {weekday:"long", day:"numeric", month:"long"});
 
 const RESET_V = "fresh-2026-12-20";
+let resetAbort = false;
 async function freshStartOnce(){
   try {
     const mr = db.doc("meta/reset"), snap = await mr.get();
-    if (snap.exists && snap.data().v === RESET_V) return;
+    if (resetAbort || (snap.exists && snap.data().v === RESET_V)) return;
+    await mr.set({ v: RESET_V, at: Date.now() }); /* pehle marker, taaki error aane par data baar baar delete na ho */
     for (const col of ["days", "gifts", "visits"]){
-      const qs = await db.collection(col).get();
-      for (let i = 0; i < qs.docs.length; i += 400){ const b = db.batch(); qs.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+      try {
+        const qs = await db.collection(col).get();
+        for (let i = 0; i < qs.docs.length; i += 400){ const b = db.batch(); qs.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+      } catch(e){}
     }
-    const es = await db.doc("meta/exam").get();
-    await db.doc("meta/exam").set({ date: es.exists && es.data().date ? es.data().date : DEF_EXAM, start: todayKey() });
-    await db.doc("meta/note").delete();
-    await db.doc("meta/grand").set({ result: null }, { merge: true });
-    await mr.set({ v: RESET_V, at: Date.now() });
+    try {
+      const es = await db.doc("meta/exam").get();
+      await db.doc("meta/exam").set({ date: es.exists && es.data().date ? es.data().date : DEF_EXAM, start: todayKey() });
+      await db.doc("meta/note").delete();
+      await db.doc("meta/grand").set({ result: null }, { merge: true });
+    } catch(e){}
   } catch(e){}
 }
 let LOCAL = false;
@@ -1024,21 +1031,25 @@ function makeLocalDb(){
     get(){ return Promise.resolve({ docs: this._docs() }); },
     onSnapshot(cb){ return listen(() => ({ docs: this._docs() }), cb); }
   });
+  window.addEventListener("storage", ev => { if (ev.key === KEY){ try { store = JSON.parse(ev.newValue || "{}") || {}; } catch(e){ store = {}; } subs.slice().forEach(f => f()); } });
   return { doc: docRef, collection: n => colRef(n), batch(){ const ops = []; return { delete(r){ ops.push(r.path); }, commit(){ ops.forEach(p => { delete store[p]; }); save(); return Promise.resolve(); } }; } };
 }
 (async () => {
   try {
-    if (!window.firebase || !window.FIREBASE_CONFIG || /PASTE/.test(String(FIREBASE_CONFIG.apiKey || "PASTE"))) throw new Error("no config");
-    firebase.initializeApp(FIREBASE_CONFIG);
+    const cfg = (typeof FIREBASE_CONFIG !== "undefined") ? FIREBASE_CONFIG : window.FIREBASE_CONFIG;
+    if (!window.firebase || !cfg || /PASTE/.test(String(cfg.apiKey || "PASTE"))) throw new Error("no config");
+    firebase.initializeApp(cfg);
     db = firebase.firestore();
   } catch (e) { db = null; }
   if (!db) { db = makeLocalDb(); LOCAL = true; }
-  await freshStartOnce(); subscribe(); subscribeExtras(); subscribeGrand(); subscribeVisits(); logVisit();
+  await Promise.race([freshStartOnce(), new Promise(r => setTimeout(() => { resetAbort = true; r(); }, 4000))]);
+  subscribe(); subscribeExtras(); subscribeGrand(); subscribeVisits(); logVisit();
 })();
 
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && db && todayKey() !== dayKey) subscribe();
 });
+window.addEventListener("pageshow", e => { if (e.persisted && db && todayKey() !== dayKey) subscribe(); });
 </script>
 </body>
 </html>
