@@ -374,10 +374,44 @@ h1{font-family:"Baloo 2",sans-serif;font-weight:800;color:#1f4a22;font-size:1.35
 @keyframes redpulse2{50%{transform:scale(1.07);box-shadow:0 6px 30px rgba(255,40,40,1)}}
 @media (prefers-reduced-motion:reduce){.tbox.u2,.tbox.u3,.urgpill,.tbox.u2 .ftime,.tbox.u3 .ftime{animation:none!important}}
 [hidden]{display:none!important}
+
+/* ===== Smooth & fast (mobile lag fix) + tick animations ===== */
+.top,.card,.sec,.finale{-webkit-backdrop-filter:none;backdrop-filter:none}
+body{background-attachment:scroll}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media (hover:none){.task:hover{transform:none;box-shadow:none}}
+.fill{transition:width .7s cubic-bezier(.2,.9,.3,1.15)}
+.box{transition:background-color .2s,border-color .2s}
+.task{position:relative;overflow:hidden;transition:transform .12s}
+.task:active{transform:scale(.97)}
+.task.done{background-image:linear-gradient(90deg,rgba(63,143,79,.15),rgba(63,143,79,0) 78%)}
+.task::after{content:"";position:absolute;inset:0;pointer-events:none;transform:translateX(-130%);
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.8) 50%,transparent 70%)}
+.task.just::after{animation:sweep .85s ease-out}
+@keyframes sweep{to{transform:translateX(130%)}}
+.task.done .box{animation:none}
+.task.just.done .box{animation:springIn .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes springIn{0%{transform:scale(.3) rotate(-25deg)}55%{transform:scale(1.3) rotate(8deg)}100%{transform:scale(1) rotate(0deg)}}
+.pt{position:fixed;z-index:60;pointer-events:none;line-height:1;will-change:transform,opacity}
+.xpf{position:fixed;z-index:61;pointer-events:none;font-weight:800;font-size:.95rem;color:#fff;padding:2px 10px;border-radius:99px;
+  background:linear-gradient(90deg,#ff8fb8,#f5a623);box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap}
+.snd{font:inherit;font-size:1rem;width:34px;height:34px;border-radius:50%;border:1.5px solid var(--line);background:var(--bar);cursor:pointer;vertical-align:middle;margin-left:6px;padding:0;line-height:1}
+@media (prefers-reduced-motion:reduce){.task::after{display:none}.task.just.done .box{animation:none}}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js"></script>
+<script>
+window.FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCmQrFJ8hUzT3_VWYK90ICcHzQDpB5fhKM",
+  authDomain: "disu-tracker.firebaseapp.com",
+  projectId: "disu-tracker",
+  storageBucket: "disu-tracker.firebasestorage.app",
+  messagingSenderId: "341430696850",
+  appId: "1:341430696850:web:cbaa233e95873069d01f4b"
+};
+/* ntfy topic yahan daalo (phone notification ke liye), jaise "disu-study-7k3q9x" */
+window.NTFY_TOPIC = "";
+</script>
 </head>
 <body>
 
@@ -392,7 +426,7 @@ h1{font-family:"Baloo 2",sans-serif;font-weight:800;color:#1f4a22;font-size:1.35
   <div class="status" id="status">Connect ho raha hai…</div>
 
   <div class="top">
-    <div class="row"><span>Aaj ka progress</span><span class="big" id="count">0/0</span></div>
+    <div class="row"><span>Aaj ka progress <button type="button" id="sndbtn" class="snd" aria-label="Awaaz on ya off">🔊</button></span><span class="big" id="count">0/0</span></div>
     <div class="bar"><div class="fill" id="fill"></div></div>
     <span class="lvl" id="lvl"></span>
     <div class="msg" id="msg"></div>
@@ -491,6 +525,7 @@ h1{font-family:"Baloo 2",sans-serif;font-weight:800;color:#1f4a22;font-size:1.35
 
   <div class="card" style="margin-top:18px">
     <h3>📱 Page kab aur kis phone se khula</h3>
+    <div class="msg" id="mode" style="margin:0 0 8px"></div>
     <div id="visits" class="visits"><div class="msg">Abhi koi record nahi.</div></div>
   </div>
 </main>
@@ -584,14 +619,19 @@ function paint(){
 
 async function toggle(id){
   if (!ref) { setStatus("Abhi connect nahi hua — thodi der baad try karo.", true); return; }
-  const prev = done;
-  const next = Object.assign({}, done);
-  if (next[id]) delete next[id]; else next[id] = Date.now();
-  done = next; paint();
-  if (next[id]) {
-    celebrate(cnt(next) === ALL.length);
+  const prev = done, next = Object.assign({}, done), adding = !next[id];
+  if (adding) next[id] = Date.now(); else delete next[id];
+  done = next; paint();                      /* pehle screen turant update */
+  const el = $("t-" + id), r = el.querySelector(".box").getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2, all = cnt(next) === ALL.length;
+  if (adding){
+    clearTimeout(el._jt); el.classList.add("just"); el._jt = setTimeout(() => el.classList.remove("just"), 1000);
+    bump($("count"));
+    requestAnimationFrame(() => { celebrate(all, null, cx, cy); floatXP(cx, cy - 12); });  /* sound/confetti baad me, UI atke nahi */
     const tk = ALL.find(t => t.id === id);
-    pushNote(cnt(next) === ALL.length ? "🎉 Aaj ka sab complete! Kasam bhi li ✅ " + fmtTime(next[id]) : "✅ " + (tk ? tk.name : id) + "\n" + (getWho() || "Disu") + " · " + fmtTime(next[id]));
+    pushNote(all ? "🎉 Aaj ka sab complete! Kasam bhi li ✅ " + fmtTime(next[id]) : "✅ " + (tk ? tk.name : id) + "\n" + (getWho() || "Disu") + " · " + fmtTime(next[id]));
+  } else {
+    requestAnimationFrame(() => { playSfx("untick"); vib(12); });
   }
   try {
     await ref.set({ done: next }, { mergeFields: ["done"] });
@@ -690,26 +730,62 @@ function subscribeVisits(){
   }, () => {});
 }
 const CHEERS = ["Wah Disu! 🎉","Ek aur ho gaya! 💪","Superstar! ⭐","Aise hi, rukna nahi! 🚀","Proud of you! ❤️","Mast kaam! ✨","Tum kar sakti ho! 🔥"];
-/* Tick sound: a soft two-note chime, or a happy rising run when everything is done */
-let sfxCtx = null;
-function playChime(all){
+/* ===== Sound: soft marimba. Har tick pe agla sur (pentatonic seedhi), sab ho jaye to chord ===== */
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
+let sfxCtx = null, sfxMaster = null, sfxOn = true;
+try { sfxOn = localStorage.getItem("sfxOff") !== "1"; } catch(e){}
+function vib(p){ try { navigator.vibrate && navigator.vibrate(p); } catch(e){} }
+function audioCtx(){
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+  if (!sfxCtx){
+    sfxCtx = new AC();
+    const lp = sfxCtx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2400; lp.Q.value = 0.3;
+    const comp = sfxCtx.createDynamicsCompressor();
+    sfxMaster = sfxCtx.createGain(); sfxMaster.gain.value = 0.55;
+    sfxMaster.connect(lp); lp.connect(comp); comp.connect(sfxCtx.destination);
+  }
+  return sfxCtx;
+}
+/* pehli touch pe audio taiyar, taaki pehle tick pe atke nahi */
+function unlockAudio(){ if (!sfxOn) return; try { const c = audioCtx(); if (c && c.state === "suspended" && c.resume) c.resume(); } catch(e){} }
+["pointerdown", "touchstart", "keydown"].forEach(ev => document.addEventListener(ev, unlockAudio, { passive: true }));
+function tone(f, t, dur, vol){
+  const c = sfxCtx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), g2 = c.createGain();
+  o.type = "sine"; o.frequency.value = f; o2.type = "sine"; o2.frequency.value = f * 4;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(vol * 0.22, t + 0.004); g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.18);
+  o.connect(g); g.connect(sfxMaster); o2.connect(g2); g2.connect(sfxMaster);
+  o.start(t); o.stop(t + dur + 0.05); o2.start(t); o2.stop(t + dur * 0.2 + 0.05);
+}
+function pad(f, t, dur){
+  const c = sfxCtx, o = c.createOscillator(), g = c.createGain();
+  o.type = "sine"; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.13, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(sfxMaster); o.start(t); o.stop(t + dur + 0.05);
+}
+function playSfx(kind, n){
+  if (!sfxOn) return;
   try {
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    sfxCtx = sfxCtx || new AC(); if (sfxCtx.resume) sfxCtx.resume();
-    const ctx = sfxCtx, t0 = ctx.currentTime + 0.02;
-    const notes = all ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568.0] : [987.77, 1318.5];
-    notes.forEach((f, i) => {
-      const t = t0 + i * (all ? 0.11 : 0.09);
-      [[f, 0.22], [f * 2, 0.07]].forEach(p => {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = "sine"; o.frequency.value = p[0];
-        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(p[1], t + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + (all ? 1.1 : 0.7));
-        o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + (all ? 1.2 : 0.8));
-      });
-    });
+    const c = audioCtx(); if (!c) return;
+    if (c.state === "suspended" && c.resume) c.resume();
+    const t0 = c.currentTime + 0.03;
+    if (kind === "tick"){
+      const f = PENTA[((n || 1) - 1) % PENTA.length];
+      tone(f, t0, 0.6, 0.55); tone(f / 2, t0, 0.14, 0.22);
+    } else if (kind === "untick"){
+      tone(392, t0, 0.2, 0.3); tone(293.66, t0 + 0.08, 0.26, 0.25);
+    } else {
+      [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093].forEach((f, i) => tone(f, t0 + i * 0.075, 0.9, 0.4));
+      [261.63, 329.63, 392].forEach(f => pad(f, t0, 1.8));
+    }
   } catch(e){}
 }
+function paintSnd(){ const b = $("sndbtn"); if (b){ b.textContent = sfxOn ? "🔊" : "🔇"; b.setAttribute("aria-pressed", sfxOn ? "true" : "false"); } }
+$("sndbtn").addEventListener("click", () => {
+  sfxOn = !sfxOn; try { localStorage.setItem("sfxOff", sfxOn ? "0" : "1"); } catch(e){}
+  paintSnd(); if (sfxOn){ unlockAudio(); playSfx("tick", 3); }
+});
+paintSnd();
 const CHEER_MSGS = ["arre wah, ek aur ho gaya 😍 aise hi karti raho Disu","ye hui na baat 😭 mujhe pta tha aap kr logi, Disu","sach me bhot proud hu yaar aap pe 🥹 chalo ab agla wala, Disu","mera baccha 😘 ek aur kaam khatam, bs aise hi Disu","oyee hoyee, ek aur tick! ❤️ thak jao to pani pi lena Disu","uffff meri hoshiyar 😭💋 ek aur gaya, Disu","dekho dekho kitna kr liya aapne 🥹 mujhe bhot accha lag rha hai Disu"];
 const FINALE_MSGS = [
   ["areee mera baccha 😭💋🧿","mujhe pta tha aap kr loge","meri jaan sabbash mere bacche, sb kaam kr liya aapne 🥹","mujhe pta hai aap sbse achhe ho, aap jaisa koi nhi hai","bhot shi baccha 😭💋 mera gola mola babu","love you Disu 🧿❤️"],
@@ -720,7 +796,6 @@ function pickMsg(a){ let i = Math.floor(Math.random() * a.length); if (a.length 
 function showCheer(text, tag){
   const c = $("cheer"); $("cheerwho").textContent = tag; $("cheertxt").textContent = text;
   c.classList.remove("show"); void c.offsetWidth; c.classList.add("show");
-  try { navigator.vibrate && navigator.vibrate([70, 40, 70]); } catch(e){}
   clearTimeout(c._h); c._h = setTimeout(() => c.classList.remove("show"), 4500);
 }
 let finT = [];
@@ -734,7 +809,7 @@ function showFinale(lines){
   lines.forEach(ln => {
     finT.push(setTimeout(() => { box.appendChild(typing); box.scrollTop = box.scrollHeight; $("chatstatus").textContent = "typing…"; }, t));
     t += Math.min(1800, 600 + ln.length * 26);
-    finT.push(setTimeout(() => { typing.remove(); addBub(box, ln); try { navigator.vibrate && navigator.vibrate(40); } catch(e){} }, t));
+    finT.push(setTimeout(() => { typing.remove(); addBub(box, ln); vib(10); }, t));
     t += 300;
   });
   finT.push(setTimeout(() => { $("chatstatus").textContent = "online"; $("finaleok").hidden = false; }, t + 200));
@@ -744,21 +819,48 @@ function showFinale(lines){
   };
 }
 $("finaleok").addEventListener("click", e => { e.stopPropagation(); $("finale").hidden = true; finT.forEach(clearTimeout); });
-function celebrate(all, mode){
-  playChime(all);
+function burst(x, y, big){
+  if (!document.body.animate || (window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches)) return;
+  const E = big ? ["🎉","💖","⭐","✨","🌸","💫"] : ["✨","💖","🌸","⭐"], n = big ? 22 : 9;
+  for (let i = 0; i < n; i++){
+    const s = document.createElement("span"), fs = 14 + Math.random() * (big ? 16 : 10);
+    s.className = "pt"; s.textContent = E[i % E.length];
+    s.style.left = (x - fs / 2) + "px"; s.style.top = (y - fs / 2) + "px"; s.style.fontSize = fs + "px";
+    document.body.appendChild(s);
+    const a = Math.random() * Math.PI * 2, d = (big ? 90 : 55) + Math.random() * (big ? 150 : 60);
+    const dx = Math.cos(a) * d, dy = Math.sin(a) * d - (big ? 60 : 30), r = Math.random() * 240 - 120;
+    const an = s.animate([
+      { transform: "translate(0px,0px) scale(.3) rotate(0deg)", opacity: 1 },
+      { transform: "translate(" + dx + "px," + dy + "px) scale(1) rotate(" + r + "deg)", opacity: 1, offset: .6 },
+      { transform: "translate(" + dx + "px," + (dy + 40) + "px) scale(.6) rotate(" + (r * 1.4) + "deg)", opacity: 0 }
+    ], { duration: 900 + Math.random() * 500, easing: "cubic-bezier(.2,.8,.3,1)", fill: "forwards" });
+    an.onfinish = () => s.remove();
+  }
+}
+function floatXP(x, y){
+  if (!document.body.animate) return;
+  const s = document.createElement("span"); s.className = "xpf"; s.textContent = "+10 XP";
+  s.style.left = x + "px"; s.style.top = y + "px"; document.body.appendChild(s);
+  const an = s.animate([
+    { transform: "translate(-50%,0px) scale(.6)", opacity: 0 },
+    { transform: "translate(-50%,-22px) scale(1.15)", opacity: 1, offset: .25 },
+    { transform: "translate(-50%,-70px) scale(1)", opacity: 0 }
+  ], { duration: 1100, easing: "ease-out", fill: "forwards" });
+  an.onfinish = () => s.remove();
+}
+function bump(el){
+  if (!el || !el.animate) return;
+  el.animate([{ transform: "scale(1)" }, { transform: "scale(1.35)" }, { transform: "scale(1)" }], { duration: 380, easing: "ease-out" });
+}
+function celebrate(all, mode, cx, cy){
+  const big = all || mode === "gift";
+  playSfx(big ? "win" : "tick", cnt(done));
+  if (cx == null){ cx = window.innerWidth / 2; cy = window.innerHeight * 0.45; }
   if (mode === "gift") showCheer("ye lo aapka surprise 🎁😘 aaj ka din bhot pyaara tha Disu ❤️", "abhi 🎁");
   else if (all) showFinale(pickMsg(FINALE_MSGS));
   else showCheer(pickMsg(CHEER_MSGS), "abhi · " + cnt(done) + "/" + ALL.length + " ✅");
-  const E = all ? ["🎉","❤️","⭐","🎊","💖","🏆"] : ["✨","💖","⭐","🌸"];
-  const n = all ? 36 : 10;
-  for (let i = 0; i < n; i++){
-    const s = document.createElement("span"); s.className = "pop";
-    s.textContent = E[i % E.length];
-    s.style.setProperty("--x", (Math.random()*320-160) + "px");
-    s.style.setProperty("--y", (Math.random()*-320-40) + "px");
-    s.style.setProperty("--r", (Math.random()*360-180) + "deg");
-    document.body.appendChild(s); setTimeout(() => s.remove(), 1200);
-  }
+  burst(cx, cy, big);
+  vib(big ? [30, 40, 30, 40, 80] : 14);
 }
 function keyOf(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 let allDays = {}, selDay = null;
@@ -766,6 +868,8 @@ const p2 = n => String(n).padStart(2, "0");
 function dayCount(k){ const x = allDays[k]; return x && x.done ? cnt(x.done) : 0; }
 function totalXP(){ return Object.keys(allDays).reduce((a, k) => a + dayCount(k) * 10, 0); }
 function niceDur(sec){ sec = Math.round(sec || 0); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + "h " + m + "m" : (sec > 0 && m === 0 ? "<1m" : m + "m"); }
+let histT = 0;
+function scheduleHistory(){ if (histT) return; histT = setTimeout(() => { histT = 0; renderHistory(); }, 250); }
 function refreshDays(){
   const counts = {}; Object.keys(allDays).forEach(k => counts[k] = dayCount(k));
   const wk = $("week"); wk.textContent = "";
@@ -789,7 +893,7 @@ function refreshDays(){
   $("streak").textContent = streak === 0 ? "Aaj ke saare kaam karo, streak shuru karo 💫" : nxt ? "Agla badge " + nxt[1] + " " + nxt[2] + ": bas " + (nxt[0] - streak) + " din aur!" : "Saare badge jeet liye 👑";
   const bx = $("badges"); bx.textContent = "";
   B.forEach(b => { const e = document.createElement("div"); e.className = "bdg" + (streak >= b[0] ? "" : " lock"); const i = document.createElement("i"); i.textContent = b[1]; e.append(i, document.createTextNode(b[0] + " din")); bx.appendChild(e); });
-  paintExam(); renderHistory();
+  paintExam(); scheduleHistory();
 }
 function subscribeExtras(){
   db.collection("days").onSnapshot(qs => {
@@ -895,7 +999,7 @@ function dayTick(){
   const rem = ALL.length - cnt(done);
   const lvl = tasksReady && rem > 0 ? (left <= 900 ? 3 : left <= 3600 ? 2 : left <= 10800 ? 1 : 0) : 0;
   const box = document.querySelector("#timercard .tbox");
-  box.classList.remove("u1", "u2", "u3"); if (lvl) box.classList.add("u" + lvl);
+  const want = lvl ? "u" + lvl : ""; if (box._u !== want){ box.classList.remove("u1", "u2", "u3"); if (want) box.classList.add(want); box._u = want; }
   $("rprog").style.strokeDasharray = RC; $("rprog").style.strokeDashoffset = RC * (1 - prog);
   $("rspark").setAttribute("transform", "rotate(" + (prog * 360) + " 150 150)");
   $("ftime").textContent = fmtDur(left);
@@ -1007,6 +1111,12 @@ async function freshStartOnce(){
   } catch(e){}
 }
 let LOCAL = false;
+function paintMode(){
+  const m = $("mode"); if (!m) return;
+  const c = (typeof FIREBASE_CONFIG !== "undefined" ? FIREBASE_CONFIG : window.FIREBASE_CONFIG) || {};
+  m.textContent = (LOCAL ? "⚠️ Is device par Firebase connect nahi hai, sirf yahin ka data dikhega." : "✅ Firebase connected (" + (c.projectId || "?") + ")")
+    + (location.protocol === "file:" ? " · ⚠️ Ye file se khula hai, GitHub wale link se kholo." : "");
+}
 function makeLocalDb(){
   const KEY = "disuLocalDb"; let store = {};
   try { store = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch(e){ store = {}; }
@@ -1042,6 +1152,7 @@ function makeLocalDb(){
     db = firebase.firestore();
   } catch (e) { db = null; }
   if (!db) { db = makeLocalDb(); LOCAL = true; }
+  paintMode();
   await Promise.race([freshStartOnce(), new Promise(r => setTimeout(() => { resetAbort = true; r(); }, 4000))]);
   subscribe(); subscribeExtras(); subscribeGrand(); subscribeVisits(); logVisit();
 })();
