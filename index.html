@@ -594,7 +594,7 @@ async function toggle(id){
   }
   try {
     await ref.set({ done: next }, { mergeFields: ["done"] });
-    setStatus("Live ✅ synced");
+    setStatus(LOCAL ? "Is phone me save ho raha hai ✅" : "Live ✅ synced");
   } catch (e) {
     done = prev; paint();
     setStatus("Save nahi hua. Internet ya Firebase rules check karo.", true);
@@ -613,7 +613,7 @@ function subscribe(){
   clearTimeout(loadTimer);
   loadTimer = setTimeout(() => setStatus("Data abhi nahi mil raha — internet check karo.", true), 10000);
   unsub = ref.onSnapshot(snap => {
-    if (!snap.metadata || !snap.metadata.fromCache) { clearTimeout(loadTimer); setStatus("Live ✅ synced"); }
+    if (!snap.metadata || !snap.metadata.fromCache) { clearTimeout(loadTimer); setStatus(LOCAL ? "Is phone me save ho raha hai ✅" : "Live ✅ synced"); }
     const data = snap.exists ? snap.data() : null;
     const nd = (data && data.done) ? Object.assign({}, data.done) : {};
     if (!firstSnap && !(snap.metadata && snap.metadata.hasPendingWrites)) {
@@ -999,13 +999,40 @@ async function freshStartOnce(){
     await mr.set({ v: RESET_V, at: Date.now() });
   } catch(e){}
 }
+let LOCAL = false;
+function makeLocalDb(){
+  const KEY = "disuLocalDb"; let store = {};
+  try { store = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch(e){ store = {}; }
+  const subs = [];
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e){} subs.slice().forEach(f => f()); };
+  const snap = p => ({ id: p.split("/").pop(), ref: { path: p }, exists: !!store[p], data: () => store[p] ? JSON.parse(JSON.stringify(store[p])) : undefined, metadata: { fromCache: false, hasPendingWrites: false } });
+  const listen = (mk, cb) => { const f = () => cb(mk()); subs.push(f); setTimeout(f, 0); return () => { const i = subs.indexOf(f); if (i >= 0) subs.splice(i, 1); }; };
+  const docRef = p => ({
+    path: p,
+    set(v, o){ const cur = store[p] || {}; const out = (o && (o.merge || o.mergeFields)) ? Object.assign({}, cur) : {}; Object.keys(v).forEach(k => { out[k] = v[k]; }); store[p] = out; save(); return Promise.resolve(); },
+    update(v){ store[p] = Object.assign({}, store[p] || {}, v); save(); return Promise.resolve(); },
+    get(){ return Promise.resolve(snap(p)); },
+    delete(){ delete store[p]; save(); return Promise.resolve(); },
+    onSnapshot(cb){ return listen(() => snap(p), cb); }
+  });
+  const colRef = (name, ord, lim) => ({
+    orderBy(f, d){ return colRef(name, [f, d || "asc"], lim); },
+    limit(n){ return colRef(name, ord, n); },
+    _docs(){ let ks = Object.keys(store).filter(k => k.indexOf(name + "/") === 0);
+      if (ord) ks.sort((a, b) => { const x = store[a][ord[0]] || 0, y = store[b][ord[0]] || 0; return ord[1] === "desc" ? y - x : x - y; });
+      if (lim) ks = ks.slice(0, lim); return ks.map(snap); },
+    get(){ return Promise.resolve({ docs: this._docs() }); },
+    onSnapshot(cb){ return listen(() => ({ docs: this._docs() }), cb); }
+  });
+  return { doc: docRef, collection: n => colRef(n), batch(){ const ops = []; return { delete(r){ ops.push(r.path); }, commit(){ ops.forEach(p => { delete store[p]; }); save(); return Promise.resolve(); } }; } };
+}
 (async () => {
   try {
     if (!window.firebase || !window.FIREBASE_CONFIG || /PASTE/.test(String(FIREBASE_CONFIG.apiKey || "PASTE"))) throw new Error("no config");
     firebase.initializeApp(FIREBASE_CONFIG);
     db = firebase.firestore();
   } catch (e) { db = null; }
-  if (!db) { setStatus("Firebase abhi set nahi hua. SETUP.txt dekho.", true); return; }
+  if (!db) { db = makeLocalDb(); LOCAL = true; }
   await freshStartOnce(); subscribe(); subscribeExtras(); subscribeGrand(); subscribeVisits(); logVisit();
 })();
 
